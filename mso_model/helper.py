@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 '''
 Copyright (C) 2014-2018  Jörg Encke
 This file is part of mso_model.
@@ -17,22 +16,28 @@ You should have received a copy of the GNU General Public License
 along with mso_model.  If not, see <http://www.gnu.org/licenses/>.
 '''
 
-import brian
-from brian import (
-    second,
-    defaultclock
-    )
+import brian2
+import numpy as np
+from brian2 import defaultclock, second
+
 
 def set_fs(fs):
-    brian.defaultclock.dt = (1/fs) * second
+    defaultclock.dt = (1/fs) * second
+
 
 def reset_defaultclock():
-    brian.defaultclock.t = 0 * second
+    """Kept for backwards compatibility; does nothing.
+
+    In brian2 the clock cannot be set directly. Every new `brian2.Network`
+    starts at t = 0 anyway, which is what `run` below relies on.
+    """
+
 
 reset = reset_defaultclock
 
+
 def run(duration, objects, **kwargs):
-    """Run a brian simulation
+    """Run a brian2 simulation
 
     This is a convenience function to easily
     run a brian network while also offering a flexible
@@ -58,17 +63,13 @@ def run(duration, objects, **kwargs):
 
     Returns
     -------
-    If export_dict is given as a kwarg, The function this dictionary
+    If export_dict is given as a kwarg, The function returns a dictionary
     where the keys has been replaced by a pandas.DataFrame that contains
     the time and value treaces of the requested variables.
 
     """
 
     import pandas
-
-    # Reset brian defaultclock
-    brian.defaultclock.t = 0 * second
-
 
     # If export_dict is given, create a number
     # of State Monitors for the requested variables
@@ -77,32 +78,31 @@ def run(duration, objects, **kwargs):
     if "export_dict" in kwargs:
         export_dict = kwargs.pop("export_dict")
 
-        for o,l in export_dict.iteritems():
+        for o, l in export_dict.items():
             monitor_dict[o] = []
             for i in l:
-                monitor = brian.StateMonitor(o, i, record=True)
+                monitor = brian2.StateMonitor(o, i, record=True)
                 monitor_dict[o].append(monitor)
                 monitor_objects.append(monitor)
 
-    net = brian.Network(objects + monitor_objects)
+    net = brian2.Network(*objects, *monitor_objects)
 
     kwargs.setdefault('report', 'text')
-    kwargs.setdefault('report_period', 1)
+    kwargs.setdefault('report_period', 1 * second)
 
     net.run(
         duration*second,
         **kwargs
     )
 
-    for o,l in monitor_dict.iteritems():
+    for o, l in monitor_dict.items():
         pds_dict = {}
-        for i,m in enumerate(l):
+        for i, m in enumerate(l):
             var_name = export_dict[o][i]
-            data = m.values
+            data = np.asarray(getattr(m, var_name))
             pds_dict[var_name] = list(data)
-        pds_dict['time'] =  len(data) * [m.times]
+        pds_dict['time'] = len(data) * [np.asarray(m.t / second)]
         pds_frame = pandas.DataFrame(pds_dict)
         monitor_dict[o] = pds_frame
-
 
     return monitor_dict

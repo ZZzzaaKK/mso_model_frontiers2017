@@ -1,49 +1,46 @@
 '''Calculates the results of the inhibitory variation script
 
 To plot the results run the inhibitory_variation_plot script
-afterwards
+afterwards:
+
+    uv run examples/inhibitory_variation.py
+    uv run examples/inhibitory_variation_plot.py
 
 '''
 
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
+import itertools
+import multiprocessing
 
-from __future__ import print_function, division
-
-import numpy as np
-import brian as br
-from brian.units import second
-import matplotlib.pyplot as plt
+import brian2 as br
 import cochlea as coch
-import thorns
-
-from  mso_model.mso_connect import inhibitory_to_mso, excitatory_to_mso, cochlea_to_gbc
-from mso_model.mso import make_mso_group
-from mso_model.helper import run
-import mso_model.audiotools as audio
-
-
-
+import numpy as np
 import pandas
-# import audiotools as audio
+from brian2 import second
+
+import mso_model.audiotools as audio
+from mso_model.helper import run
+from mso_model.mso import make_mso_group
+from mso_model.mso_connect import (
+    cochlea_to_gbc,
+    excitatory_to_mso,
+    inhibitory_to_mso,
+    make_anf_group,
+)
+
+RESULT_FILE = 'inhibitory_variation.pkl'
+
 
 def run_exp(c_freq, itd, str_e, str_i):
-    # br.globalprefs.set_global_preferences(useweave=True, openmp=True, usecodegen=True,
-    #                                       usecodegenweave=True )
-
-
     br.defaultclock.dt = 20E-6 * second
 
     #Basic Parameters
     fs_coch = 100e3 # s/second
     duration = 100E-3 # seconds##
     pad = 20E-3 # second
-    n_neuron = 300
     dbspl = 50
     n_neuron = 500
     dt_coch = 1/fs_coch
     n_pad = int(pad/dt_coch)
-    n_itd = int(itd/dt_coch)
     const_dt = 100e-6
 
     sound = audio.generate_tone(c_freq, duration, fs_coch)
@@ -72,8 +69,8 @@ def run_exp(c_freq, itd, str_e, str_i):
                                              species='human',
                                              seed=0)
 
-    anf_group_left = coch.make_brian_group(cochlea_train_left)
-    anf_group_right = coch.make_brian_group(cochlea_train_right)
+    anf_group_left = make_anf_group(cochlea_train_left)
+    anf_group_right = make_anf_group(cochlea_train_right)
 
 
     # Setup a new mso group and new gbc groups
@@ -112,8 +109,8 @@ def run_exp(c_freq, itd, str_e, str_i):
                                                                 contra_delay=const_dt)
 
 
-    sp_mon_left = br.SpikeMonitor(mso_group_left, record=True)
-    sp_mon_right = br.SpikeMonitor(mso_group_right, record=True)
+    sp_mon_left = br.SpikeMonitor(mso_group_left)
+    sp_mon_right = br.SpikeMonitor(mso_group_right)
 
     network = ([mso_group_left,
                 mso_group_right,
@@ -132,13 +129,48 @@ def run_exp(c_freq, itd, str_e, str_i):
                + gbc_group_left['neuron_groups']
                + gbc_group_right['neuron_groups'])
 
-    run(duration , network)
+    run(duration, network, report=None)
 
-    mso_train_left = thorns.make_trains(sp_mon_left)
-    mso_train_right = thorns.make_trains(sp_mon_right)
+    return {'spikes_left': np.asarray(sp_mon_left.t / second),
+            'spikes_right': np.asarray(sp_mon_right.t / second),
+            'n_neuron': n_neuron,
+            'duration': duration}
 
-    return {'spikes_left':mso_train_left,
-            'spikes_right':mso_train_right}
+
+def _call(func, kwargs):
+    return func(**kwargs)
+
+
+def run_grid(func, params, processes=None):
+    """Run `func` for every combination of the values in `params`.
+
+    Parameters
+    ----------
+    func : callable
+        Called with one keyword argument per key of `params`. Must return a
+        dict.
+    params : dict
+        Maps argument names to lists of values.
+    processes : int, optional
+        Number of worker processes (default: number of CPUs).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per parameter combination, with the parameters and the
+        entries of the returned dicts as columns.
+    """
+    keys = list(params)
+    combos = [dict(zip(keys, values))
+              for values in itertools.product(*(params[k] for k in keys))]
+
+    # 'spawn' avoids problems with forking a process that already imported
+    # brian2.
+    ctx = multiprocessing.get_context('spawn')
+    with ctx.Pool(processes) as pool:
+        results = pool.starmap(_call, [(func, c) for c in combos])
+
+    return pandas.DataFrame([dict(c, **r) for c, r in zip(combos, results)])
 
 
 if __name__ == '__main__':
@@ -147,5 +179,6 @@ if __name__ == '__main__':
               'str_e':[20e-9],
               'str_i':np.linspace(0e-9, 20e-9, 5)}
 
-    res = thorns.util.map(run_exp, params, backend='m', cache='no')
-    thorns.util.dumpdb(res, 'inhibitory_variation')
+    res = run_grid(run_exp, params)
+    res.to_pickle(RESULT_FILE)
+    print(f'Saved results to {RESULT_FILE}')

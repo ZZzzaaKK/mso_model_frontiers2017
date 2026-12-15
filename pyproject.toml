@@ -1,0 +1,38 @@
+[project]
+name = "mso-model"
+version = "0.2.0"
+description = "Model of the MSO as published under doi:10.3389/fnins.2018.00140"
+authors = [{ name = "Joerg Encke", email = "joerg.encke@tum.de" }]
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # cochlea's compiled extensions are built against the NumPy 1.x ABI.
+    "numpy<2",
+    "scipy",
+    "pandas",
+    "matplotlib",
+    "brian2",
+    "cochlea",
+]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["mso_model*"]
+
+[tool.ty.environment]
+python = ".venv"
+
+[tool.uv.sources]
+# The PyPI release (2) is Python 2 only; upstream master supports Python 3.
+cochlea = { git = "https://github.com/mrkrd/cochlea.git", rev = "b51ffde22c4ef1f8f487921de54bd90489c561aa" }
+
+[tool.uv.extra-build-dependencies]
+# cochlea's setup.py needs Cython and NumPy at build time, and its Holmberg
+# extension does not compile with Cython 3.
+cochlea = ["cython<3", "numpy<2"]
+
+[dependency-groups]
+dev = ["pytest"]

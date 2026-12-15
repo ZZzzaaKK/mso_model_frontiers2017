@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 '''
 Copyright (C) 2014-2018  Jörg Encke
 This file is part of mso_model.
@@ -18,6 +17,7 @@ along with mso_model.  If not, see <http://www.gnu.org/licenses/>.
 '''
 
 import numpy as np
+
 
 def generate_tone(frequency, duration, fs, start_phase=0, endpoint=False):
     '''Sine tone with a given frequency, duration and sampling rate.
@@ -56,7 +56,7 @@ def generate_tone(frequency, duration, fs, start_phase=0, endpoint=False):
     return tone
 
 def cos_amp_modulator(signal, modulator_freq, fs, mod_index=1):
-    '''Cosinus amplitude modulator
+    r'''Cosinus amplitude modulator
 
     Returns a cosinus amplitude modulator following the equation:
     ..math:: 1 + m * \cos{2 * \pi * f_m * t}
@@ -195,86 +195,6 @@ def delay_signal(signal, delay, fs):
     return np.column_stack([left, right])
 
 
-# TODO: old delay_signal function -> remove after testing new one
-# def delay_signal(signal, delay, fs):
-#     '''Delay by phase shifting in the frequency domain.
-#
-#     This function delays a given signal in the frequncy domain
-#     allowing for subsample time shifts.
-#
-#     Parameters
-#     ----------
-#     signal : ndarray
-#         The signal to shift
-#     delay : scalar
-#         The delay in seconds
-#     fs :  scalar
-#         The signals sampling rate in Hz
-#
-#     Returns
-#     -------
-#      ndarray : A array of shape [N, 2] where N is the length of the
-#          input signal. [:, 0] is the 0 padded original signal, [:, 1]
-#          the delayed signal
-#
-#     '''
-#
-#     #Only Positive Delays allowed
-#     assert delay >= 0
-#
-#     # save the original length of the signal
-#     len_sig = len(signal)
-#
-#     #due to the cyclic nature of the shift, pad the signal with
-#     #enough zeros
-#     n_pad = np.int(np.ceil(np.abs(delay * fs)))
-#     pad = np.zeros(n_pad)
-#     signal = np.concatenate([pad, signal, pad])
-#
-#     #Apply FFT
-#     signal = pad_for_fft(signal)
-#     ft_signal = np.fft.fft(signal)
-#
-#     #Calculate the phases need for shifting and apply them to the
-#     #spectrum
-#     freqs = np.fft.fftfreq(len(ft_signal), 1. / fs)
-#     ft_signal *= np.exp(-1j * 2 * np.pi * delay * freqs)
-#
-#     #Inverse transform the spectrum and leave away the imag. part if
-#     #it is really small
-#     shifted_signal = np.fft.ifft(ft_signal)
-#     shifted_signal = np.real_if_close(shifted_signal, 1000)
-#
-#     both = np.column_stack([signal, shifted_signal])
-#
-#     # cut away the buffering
-#     both = both[n_pad:len_sig + 2 * n_pad, :]
-#     return both
-
-
-# TODO: remove this too after testing new delay_signal() function
-def pad_for_fft(signal):
-    '''Zero buffer a signal with zeros so that it reaches the next closest
-       :math`$2^n$` length.
-
-       This Function attaches zeros to a signal to adjust the length of the signal
-       to a multiple of 2 for efficent FFT calculation.
-
-       Parameters:
-       -----------
-       signal : ndarray
-           The input signal
-
-       Returns:
-       --------
-       ndarray : The zero bufferd output signal.
-
-    '''
-    exponent = np.ceil(np.log2(len(signal)))
-    n_out = 2**exponent
-    out_signal = np.zeros(int(n_out))
-    out_signal[:len(signal)] = signal
-    return out_signal
 
 def get_time(signal, fs):
     '''Time axis of a given signal.

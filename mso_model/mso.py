@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 '''
 Copyright (C) 2014-2018  Jörg Encke
 This file is part of mso_model.
@@ -17,13 +16,8 @@ You should have received a copy of the GNU General Public License
 along with mso_model.  If not, see <http://www.gnu.org/licenses/>.
 '''
 
-from __future__ import division
-
-import numpy as np
-
-import brian
-from brian import mV, pF, ms, siemens, nA, amp, nS, uohm, second, Mohm
-
+import brian2 as br
+from brian2 import mV, pF, ms, nS
 
 
 def make_mso_group(num,
@@ -44,7 +38,7 @@ def make_mso_group(num,
         Temperatur in degree celsius, Default = 37
     Output
     ------
-    A brian NeuronGroup
+    A brian2 NeuronGroup
 
     '''
     C = 70*pF # [Couchman2010]
@@ -83,14 +77,14 @@ def make_mso_group(num,
         """
 
     eqs_na = """
-        g_na = gbar_na * m**3 * h : nsiemens
+        g_na = gbar_na * m**3 * h : siemens
         i_na = g_na * (vm - e_na) : amp
 
         m_inf = 1 / (1 + exp((vu + 38) / -7)) :1
         h_inf = 1 / (1 + exp((vu + 65) / 6)) :1
 
-        tau_m = (0.48 / (5 * exp((vu + 60) / 18) + 36 * exp((vu + 60) / -25)) ) * ms : ms
-        tau_h = (19.23 / (7 * exp((vu + 60) / 11) + 10 * exp((vu + 60) / -25)) + 0.12) * ms : ms
+        tau_m = (0.48 / (5 * exp((vu + 60) / 18) + 36 * exp((vu + 60) / -25)) ) * ms : second
+        tau_h = (19.23 / (7 * exp((vu + 60) / 11) + 10 * exp((vu + 60) / -25)) + 0.12) * ms : second
 
         dm/dt = (m_inf - m) / tau_m :1
         dh/dt = (h_inf - h) / tau_h :1
@@ -99,11 +93,11 @@ def make_mso_group(num,
 
     # [Baumann2013] (Dorsal Cells)
     eqs_h = """
-        g_h = gbar_h * a  :nsiemens
+        g_h = gbar_h * a  : siemens
         i_h =  g_h * (vm - e_h) : amp
 
         a_inf = 1 / (1 + exp(0.1 * (vu + 80.4))) :1
-        tau_a = (79 + 417 * exp(-(vu + 61.5)**2 / 800)) *ms :ms
+        tau_a = (79 + 417 * exp(-(vu + 61.5)**2 / 800)) * ms : second
 
         da/dt = (a_inf - a) / tau_a :1
         """
@@ -111,15 +105,15 @@ def make_mso_group(num,
 
     # Potassium low threshold [Khurana2011]
     eqs_klt = """
-        g_klt = gbar_klt * w**4 * z : nsiemens
+        g_klt = gbar_klt * w**4 * z : siemens
         i_klt =  g_klt * (vm - e_k) : amp
 
         z_inf = zss + ((1-zss) / (1 + exp((vu + 57) / 5.44))) : 1
         w_inf = 1 / (1 + exp(-(vu + 57.3) / 11.7)) :1
 
 
-        tau_w = 0.46 * (100. / (6. * exp((vu + 75.) / 12.15) + 24. * exp(-(vu + 75.) / 25) + 0.55)) * ms : ms
-        tau_z = 0.24 * ((1000 / (exp((vu + 60) / 20) + exp(-(vu + 60) / 8))) + 50) * ms : ms
+        tau_w = 0.46 * (100. / (6. * exp((vu + 75.) / 12.15) + 24. * exp(-(vu + 75.) / 25) + 0.55)) * ms : second
+        tau_z = 0.24 * ((1000 / (exp((vu + 60) / 20) + exp(-(vu + 60) / 8))) + 50) * ms : second
 
         dw/dt =( w_inf - w) / tau_w :1
         dz/dt = (z_inf - z) / tau_z :1
@@ -128,17 +122,19 @@ def make_mso_group(num,
 
     # leak
     eqs_leak = """
-    g_leak = gbar_leak * 1 : nsiemens
+    g_leak = gbar_leak * 1 : siemens
     i_leak = g_leak * (vm - e_rest) : amp
     """
     eqs += eqs_leak
 
-    #Synaptic Current
+    # Synaptic Current
+    # The four conductances (in siemens, unitless here) are filled in by
+    # the (summed) variables of the Synapses created in mso_connect.
     eqs_syn = """
-        ex_syn_i :1
-        ex_syn_c :1
-        in_syn_i :1
-        in_syn_c :1
+        ex_syn_i : 1
+        ex_syn_c : 1
+        in_syn_i : 1
+        in_syn_c : 1
 
         i_syn = i_syn_ii + i_syn_ic + i_syn_ei + i_syn_ec : amp
 
@@ -153,19 +149,27 @@ def make_mso_group(num,
     eqs += eqs_syn
 
 
-    group = brian.NeuronGroup(
-        N=num,
+    # Spikes are detected on threshold crossing, but there is no reset: the
+    # membrane repolarises through its own dynamics (all variables keep being
+    # integrated during the refractory period).
+    group = br.NeuronGroup(
+        num,
         model=eqs,
-        threshold=brian.EmpiricalThreshold(threshold=-30*mV, refractory=0.5*ms),
-        implicit=True,
+        threshold='vm > -30*mV',
+        refractory=0.5*ms,
+        method='exponential_euler',
+        namespace=dict(C=C, e_h=e_h, e_k=e_k, e_e=e_e, e_i=e_i, e_na=e_na,
+                       e_rest=e_rest, zss=zss, gbar_na=gbar_na,
+                       gbar_klt=gbar_klt, gbar_h=gbar_h,
+                       gbar_leak=gbar_leak),
     )
 
     ### Set initial conditions
     group.vm = e_rest
-    group.m = group.m_inf
-    group.h = group.h_inf
-    group.w = group.w_inf
-    group.z = group.z_inf
-    group.a = group.a_inf
+    group.m = 'm_inf'
+    group.h = 'h_inf'
+    group.w = 'w_inf'
+    group.z = 'z_inf'
+    group.a = 'a_inf'
 
     return group
