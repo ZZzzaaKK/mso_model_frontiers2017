@@ -165,6 +165,9 @@ def pad_for_fft(signal):
     out_signal = np.zeros(int(n_out))
     out_signal[:len(signal)] = signal
     return out_signal
+
+
+def _random_connections(n_source, n_target, n_per_target):
     """Pick `n_per_target` random presynaptic neurons for every target.
 
     Neurons are drawn with replacement, so a pair can be connected more
@@ -180,7 +183,7 @@ def _connect_to_mso(source_group, mso_group, target_var, eqs, namespace,
     """Create synapses from `source_group` that sum into `mso_group.<target_var>`."""
     synapse = br.Synapses(source_group,
                           mso_group,
-                          model=eqs + '\n%s_post = x : 1 (summed)' % target_var,
+                          model=eqs + f'\n{target_var}_post = x : 1 (summed)',
                           on_pre='y += strength',
                           delay=delay * second,
                           namespace=dict(namespace, strength=strength))
@@ -254,8 +257,8 @@ def inhibitory_to_mso(mso_group,
     dx/dt = (invpeak * y - x) / tau1 : 1 (clock-driven)
     dy/dt = -y / tau2 : 1 (clock-driven)
     '''
-    namespace = dict(tau1=tau1, tau2=tau2,
-                     invpeak=(tau_i2 / tau_i1) ** (tau_i1 / (tau_i2 - tau_i1)))
+    namespace = {'tau1': tau1, 'tau2': tau2,
+                     'invpeak': (tau_i2 / tau_i1) ** (tau_i1 / (tau_i2 - tau_i1))}
 
     if ipsi_group is not None:
         ipsi_synapse = _connect_to_mso(ipsi_group, mso_group, 'in_syn_i',
