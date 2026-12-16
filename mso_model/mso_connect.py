@@ -143,7 +143,6 @@ def cochlea_to_gbc(anf_group, n_gbc):
     return {'neuron_groups': [gbc_group, synapses_i]}
 
 
-def _random_connections(n_source, n_target, n_per_target):# TODO: remove this too after testing new delay_signal() function
 def pad_for_fft(signal):
     '''Zero buffer a signal with zeros so that it reaches the next closest
        :math`$2^n$` length.
